@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aircraft Artificial Horizon - Test Mode</title>
+    <link rel="stylesheet" href="artificial-horizon.css">
+</head>
+<body>
+    <div class="container">
+        <h1>Aircraft Artificial Horizon - Test Mode</h1>
+        
+        <!-- Horizon Display -->
+        <div class="horizon-container">
+            <div class="horizon-wrapper">
+                <canvas id="horizonCanvas"></canvas>
+            </div>
+            
+            <!-- Current Values Display -->
+            <div class="control-group" style="margin-top: 20px;">
+                <h3>Current Attitude</h3>
+                <div style="display: flex; gap: 30px; justify-content: center;">
+                    <div>
+                        <label>Pitch:</label>
+                        <span class="value-display" id="currentPitch">0.0°</span>
+                    </div>
+                    <div>
+                        <label>Roll:</label>
+                        <span class="value-display" id="currentRoll">0.0°</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Manual Controls -->
+        <div class="control-panel">
+            <h2>Manual Controls</h2>
+            <div class="controls-grid">
+                <div class="control-group">
+                    <h3>Attitude Control</h3>
+                    <div class="slider-container">
+                        <label for="pitchSlider">Pitch: <span class="value-display" id="pitchValue">0.0°</span></label>
+                        <input type="range" class="slider" id="pitchSlider" min="-90" max="90" step="0.5" value="0">
+                    </div>
+                    <div class="slider-container">
+                        <label for="rollSlider">Roll: <span class="value-display" id="rollValue">0.0°</span></label>
+                        <input type="range" class="slider" id="rollSlider" min="-180" max="180" step="0.5" value="0">
+                    </div>
+                </div>
+                
+                <div class="control-group">
+                    <h3>Quick Settings</h3>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px;">
+                        <button onclick="setAttitude(0, 0)">Level Flight</button>
+                        <button onclick="setAttitude(10, 0)">Climb</button>
+                        <button onclick="setAttitude(-10, 0)">Descent</button>
+                        <button onclick="setAttitude(0, 30)">Right Turn</button>
+                        <button onclick="setAttitude(0, -30)">Left Turn</button>
+                        <button onclick="setAttitude(-20, -45)">Steep Turn</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Animation Controls -->
+        <div class="control-panel">
+            <h2>Animation Controls</h2>
+            <div class="controls-grid">
+                <div class="control-group">
+                    <h3>Automated Patterns</h3>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 15px;">
+                        <button onclick="startPattern('level')" id="levelBtn">Level Flight</button>
+                        <button onclick="startPattern('gentle-turn')" id="gentleTurnBtn">Gentle Turn</button>
+                        <button onclick="startPattern('barrel-roll')" id="barrelRollBtn">Barrel Roll</button>
+                        <button onclick="startPattern('figure-eight')" id="figureEightBtn">Figure Eight</button>
+                        <button onclick="stopPattern()" id="stopBtn">Stop Animation</button>
+                    </div>
+                    <div class="slider-container">
+                        <label for="animationSpeed">Animation Speed: <span class="value-display" id="animationSpeedValue">1.0x</span></label>
+                        <input type="range" class="slider" id="animationSpeed" min="0.1" max="3.0" step="0.1" value="1.0">
+                    </div>
+                </div>
+                
+                <div class="control-group">
+                    <h3>Random Movement</h3>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 15px;">
+                        <button onclick="startRandomMovement()" id="randomBtn">Start Random</button>
+                        <button onclick="stopRandomMovement()" id="stopRandomBtn">Stop Random</button>
+                    </div>
+                    <div class="slider-container">
+                        <label for="randomIntensity">Random Intensity: <span class="value-display" id="randomIntensityValue">2.0°</span></label>
+                        <input type="range" class="slider" id="randomIntensity" min="0.5" max="10.0" step="0.5" value="2.0">
+                    </div>
+                    <div class="slider-container">
+                        <label for="randomInterval">Update Interval: <span class="value-display" id="randomIntervalValue">100ms</span></label>
+                        <input type="range" class="slider" id="randomInterval" min="50" max="1000" step="50" value="100">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Information Panel -->
+        <div class="info-panel">
+            <h3>Test Mode Information</h3>
+            <p>This test page allows you to manually control the artificial horizon using sliders and preset patterns. Use this to:</p>
+            <ul>
+                <li>Test the visual appearance of the horizon instrument</li>
+                <li>Verify attitude calculations and display accuracy</li>
+                <li>Demonstrate the instrument to others</li>
+                <li>Debug visual issues without requiring WebSocket data</li>
+            </ul>
+            
+            <h4>Pattern Descriptions:</h4>
+            <ul>
+                <li><strong>Level Flight:</strong> Maintains level attitude with minimal oscillation</li>
+                <li><strong>Gentle Turn:</strong> Simulates a coordinated 30° banked turn</li>
+                <li><strong>Barrel Roll:</strong> Complete 360° roll while maintaining slight climb</li>
+                <li><strong>Figure Eight:</strong> Alternating left and right turns in a figure-eight pattern</li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- Include JavaScript files -->
+    <script src="artificial-horizon.js"></script>
+    <script>
+        // Global variables
+        let horizon;
+        let animationId = null;
+        let randomInterval = null;
+        let animationStartTime = 0;
+        let currentPattern = null;
+
+        // Initialize the application
+        function init() {
+            // Create artificial horizon instance
+            horizon = new ArtificialHorizon('horizonCanvas', {
+                size: 350
+            });
+            
+            // Set up event handlers
+            setupEventHandlers();
+            
+            // Update display values
+            updateDisplayValues();
+        }
+
+        // Set up event handlers for UI elements
+        function setupEventHandlers() {
+            // Pitch slider
+            const pitchSlider = document.getElementById('pitchSlider');
+            const pitchValue = document.getElementById('pitchValue');
+            pitchSlider.addEventListener('input', function() {
+                const value = parseFloat(this.value);
+                pitchValue.textContent = `${value.toFixed(1)}°`;
+                horizon.updateAttitude(value, horizon.roll);
+                updateDisplayValues();
+            });
+
+            // Roll slider
+            const rollSlider = document.getElementById('rollSlider');
+            const rollValue = document.getElementById('rollValue');
+            rollSlider.addEventListener('input', function() {
+                const value = parseFloat(this.value);
+                rollValue.textContent = `${value.toFixed(1)}°`;
+                horizon.updateAttitude(horizon.pitch, value);
+                updateDisplayValues();
+            });
+
+            // Animation speed slider
+            const animationSpeedSlider = document.getElementById('animationSpeed');
+            const animationSpeedValue = document.getElementById('animationSpeedValue');
+            animationSpeedSlider.addEventListener('input', function() {
+                const value = parseFloat(this.value);
+                animationSpeedValue.textContent = `${value.toFixed(1)}x`;
+            });
+
+            // Random intensity slider
+            const randomIntensitySlider = document.getElementById('randomIntensity');
+            const randomIntensityValue = document.getElementById('randomIntensityValue');
+            randomIntensitySlider.addEventListener('input', function() {
+                const value = parseFloat(this.value);
+                randomIntensityValue.textContent = `${value.toFixed(1)}°`;
+            });
+
+            // Random interval slider
+            const randomIntervalSlider = document.getElementById('randomInterval');
+            const randomIntervalValue = document.getElementById('randomIntervalValue');
+            randomIntervalSlider.addEventListener('input', function() {
+                const value = parseInt(this.value);
+                randomIntervalValue.textContent = `${value}ms`;
+            });
+        }
+
+        // Set specific attitude values
+        function setAttitude(pitch, roll) {
+            stopPattern();
+            stopRandomMovement();
+            
+            horizon.updateAttitude(pitch, roll);
+            
+            // Update sliders
+            document.getElementById('pitchSlider').value = pitch;
+            document.getElementById('rollSlider').value = roll;
+            document.getElementById('pitchValue').textContent = `${pitch.toFixed(1)}°`;
+            document.getElementById('rollValue').textContent = `${roll.toFixed(1)}°`;
+            
+            updateDisplayValues();
+        }
+
+        // Update current values display
+        function updateDisplayValues() {
+            if (horizon) {
+                document.getElementById('currentPitch').textContent = `${horizon.pitch.toFixed(1)}°`;
+                document.getElementById('currentRoll').textContent = `${horizon.roll.toFixed(1)}°`;
+            }
+        }
+
+        // Start animation pattern
+        function startPattern(pattern) {
+            stopPattern();
+            stopRandomMovement();
+            
+            currentPattern = pattern;
+            animationStartTime = Date.now();
+            
+            // Update button states
+            document.querySelectorAll('[id$="Btn"]:not(#stopBtn)').forEach(btn => btn.disabled = true);
+            document.getElementById('stopBtn').disabled = false;
+            
+            animate();
+        }
+
+        // Stop current animation pattern
+        function stopPattern() {
+            if (animationId) {
+                cancelAnimationFrame(animationId);
+                animationId = null;
+            }
+            
+            currentPattern = null;
+            
+            // Update button states
+            document.querySelectorAll('[id$="Btn"]:not(#stopBtn)').forEach(btn => btn.disabled = false);
+            document.getElementById('stopBtn').disabled = true;
+        }
+
+        // Animation loop
+        function animate() {
+            if (!currentPattern) return;
+            
+            const now = Date.now();
+            const elapsed = (now - animationStartTime) / 1000; // seconds
+            const speed = parseFloat(document.getElementById('animationSpeed').value);
+            const t = elapsed * speed;
+            
+            let pitch = 0, roll = 0;
+            
+            switch (currentPattern) {
+                case 'level':
+                    pitch = 2 * Math.sin(t * 0.5); // Gentle oscillation
+                    roll = 3 * Math.sin(t * 0.3);
+                    break;
+                    
+                case 'gentle-turn':
+                    pitch = 5 + 3 * Math.sin(t * 0.4);
+                    roll = 30 * Math.sin(t * 0.2);
+                    break;
+                    
+                case 'barrel-roll':
+                    pitch = 10 + 15 * Math.sin(t * 0.5);
+                    roll = (t * 60) % 360 - 180; // Complete roll every 6 seconds
+                    if (roll > 180) roll -= 360;
+                    break;
+                    
+                case 'figure-eight':
+                    const cycle = Math.sin(t * 0.3);
+                    pitch = 8 * Math.sin(t * 0.8);
+                    roll = 45 * cycle * Math.sin(t * 0.6);
+                    break;
+            }
+            
+            horizon.updateAttitude(pitch, roll);
+            
+            // Update sliders to match
+            document.getElementById('pitchSlider').value = pitch;
+            document.getElementById('rollSlider').value = roll;
+            document.getElementById('pitchValue').textContent = `${pitch.toFixed(1)}°`;
+            document.getElementById('rollValue').textContent = `${roll.toFixed(1)}°`;
+            
+            updateDisplayValues();
+            
+            animationId = requestAnimationFrame(animate);
+        }
+
+        // Start random movement
+        function startRandomMovement() {
+            stopRandomMovement();
+            stopPattern();
+            
+            const updateRandom = () => {
+                const intensity = parseFloat(document.getElementById('randomIntensity').value);
+                const currentPitch = horizon.pitch;
+                const currentRoll = horizon.roll;
+                
+                // Add random changes within limits
+                const newPitch = Math.max(-90, Math.min(90, 
+                    currentPitch + (Math.random() - 0.5) * intensity * 2));
+                const newRoll = Math.max(-180, Math.min(180, 
+                    currentRoll + (Math.random() - 0.5) * intensity * 2));
+                
+                horizon.updateAttitude(newPitch, newRoll);
+                
+                // Update sliders
+                document.getElementById('pitchSlider').value = newPitch;
+                document.getElementById('rollSlider').value = newRoll;
+                document.getElementById('pitchValue').textContent = `${newPitch.toFixed(1)}°`;
+                document.getElementById('rollValue').textContent = `${newRoll.toFixed(1)}°`;
+                
+                updateDisplayValues();
+            };
+            
+            const interval = parseInt(document.getElementById('randomInterval').value);
+            randomInterval = setInterval(updateRandom, interval);
+            
+            // Update button states
+            document.getElementById('randomBtn').disabled = true;
+            document.getElementById('stopRandomBtn').disabled = false;
+        }
+
+        // Stop random movement
+        function stopRandomMovement() {
+            if (randomInterval) {
+                clearInterval(randomInterval);
+                randomInterval = null;
+            }
+            
+            // Update button states
+            document.getElementById('randomBtn').disabled = false;
+            document.getElementById('stopRandomBtn').disabled = true;
+        }
+
+        // Initialize when page loads
+        window.addEventListener('load', init);
+        
+        // Clean up on page unload
+        window.addEventListener('beforeunload', function() {
+            stopPattern();
+            stopRandomMovement();
+        });
+    </script>
+</body>
+</html>

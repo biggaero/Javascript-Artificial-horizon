@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aircraft Artificial Horizon - WebSocket</title>
+    <link rel="stylesheet" href="artificial-horizon.css">
+</head>
+<body>
+    <div class="container">
+        <h1>Aircraft Artificial Horizon</h1>
+        
+        <!-- Status Panel -->
+        <div class="status-panel">
+            <div class="status-indicator">
+                <span class="status-dot status-disconnected" id="statusDot"></span>
+                <span id="statusText">Disconnected</span>
+            </div>
+            <div class="status-indicator">
+                <span>WebSocket URL:</span>
+                <span id="currentUrl">Not set</span>
+            </div>
+        </div>
+
+        <!-- Horizon Display -->
+        <div class="horizon-container">
+            <div class="horizon-wrapper">
+                <canvas id="horizonCanvas"></canvas>
+            </div>
+            
+            <!-- Current Values Display -->
+            <div class="control-group" style="margin-top: 20px;">
+                <h3>Current Attitude</h3>
+                <div style="display: flex; gap: 30px; justify-content: center;">
+                    <div>
+                        <label>Pitch:</label>
+                        <span class="value-display" id="currentPitch">0.0°</span>
+                    </div>
+                    <div>
+                        <label>Roll:</label>
+                        <span class="value-display" id="currentRoll">0.0°</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- WebSocket Configuration -->
+        <div class="control-panel">
+            <h2>WebSocket Configuration</h2>
+            <div class="controls-grid">
+                <div class="control-group">
+                    <h3>Connection Settings</h3>
+                    <div style="margin-bottom: 15px;">
+                        <label for="wsUrl">WebSocket URL:</label>
+                        <input type="url" id="wsUrl" placeholder="ws://localhost:8080" value="ws://localhost:8080">
+                    </div>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <button onclick="connectWebSocket()" id="connectBtn">Connect</button>
+                        <button onclick="disconnectWebSocket()" id="disconnectBtn" disabled>Disconnect</button>
+                        <button onclick="reconnectWebSocket()" id="reconnectBtn" disabled>Reconnect</button>
+                    </div>
+                </div>
+                
+                <div class="control-group">
+                    <h3>Connection Options</h3>
+                    <div class="slider-container">
+                        <label for="maxReconnectAttempts">Max Reconnect Attempts: <span class="value-display" id="maxReconnectAttemptsValue">5</span></label>
+                        <input type="range" class="slider" id="maxReconnectAttempts" min="1" max="20" value="5">
+                    </div>
+                    <div class="slider-container">
+                        <label for="reconnectInterval">Reconnect Interval (ms): <span class="value-display" id="reconnectIntervalValue">3000</span></label>
+                        <input type="range" class="slider" id="reconnectInterval" min="1000" max="10000" step="500" value="3000">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Data Format Information -->
+        <div class="info-panel">
+            <h3>Supported WebSocket Data Formats</h3>
+            <p>The artificial horizon accepts attitude data in multiple JSON formats:</p>
+            
+            <div class="data-examples">
+                <strong>Format 1 - Direct pitch/roll:</strong>
+                <pre>{"pitch": 15.5, "roll": -10.2}</pre>
+            </div>
+            
+            <div class="data-examples">
+                <strong>Format 2 - Nested attitude object:</strong>
+                <pre>{"attitude": {"pitch": 15.5, "roll": -10.2}}</pre>
+            </div>
+            
+            <div class="data-examples">
+                <strong>Format 3 - Array format [pitch, roll]:</strong>
+                <pre>[15.5, -10.2]</pre>
+            </div>
+            
+            <div class="data-examples">
+                <strong>Format 4 - Data array:</strong>
+                <pre>{"data": [15.5, -10.2]}</pre>
+            </div>
+            
+            <p><strong>Value Ranges:</strong></p>
+            <ul>
+                <li>Pitch: -90° to +90° (negative = nose down, positive = nose up)</li>
+                <li>Roll: -180° to +180° (negative = left roll, positive = right roll)</li>
+            </ul>
+        </div>
+
+        <!-- Message Log -->
+        <div class="control-panel">
+            <h2>Message Log</h2>
+            <div class="control-group">
+                <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+                    <button onclick="clearLog()">Clear Log</button>
+                    <button onclick="toggleAutoScroll()" id="autoScrollBtn">Auto Scroll: ON</button>
+                </div>
+                <div id="messageLog" style="height: 200px; overflow-y: scroll; background-color: #1a1a1a; padding: 10px; border-radius: 5px; font-family: monospace; font-size: 12px; border: 1px solid #555;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Include JavaScript files -->
+    <script src="artificial-horizon.js"></script>
+    <script src="websocket-client.js"></script>
+    <script>
+        // Global variables
+        let horizon;
+        let wsClient;
+        let autoScroll = true;
+
+        // Initialize the application
+        function init() {
+            // Create artificial horizon instance
+            horizon = new ArtificialHorizon('horizonCanvas', {
+                size: 350
+            });
+            
+            // Set up UI event handlers
+            setupEventHandlers();
+            
+            // Update display values
+            updateCurrentValues();
+            
+            logMessage('Application initialized', 'info');
+        }
+
+        // Set up event handlers for UI elements
+        function setupEventHandlers() {
+            // Max reconnect attempts slider
+            const maxReconnectSlider = document.getElementById('maxReconnectAttempts');
+            const maxReconnectValue = document.getElementById('maxReconnectAttemptsValue');
+            maxReconnectSlider.addEventListener('input', function() {
+                maxReconnectValue.textContent = this.value;
+            });
+
+            // Reconnect interval slider
+            const reconnectSlider = document.getElementById('reconnectInterval');
+            const reconnectValue = document.getElementById('reconnectIntervalValue');
+            reconnectSlider.addEventListener('input', function() {
+                reconnectValue.textContent = this.value;
+            });
+        }
+
+        // Connect to WebSocket
+        function connectWebSocket() {
+            const url = document.getElementById('wsUrl').value.trim();
+            
+            if (!url) {
+                logMessage('Please enter a WebSocket URL', 'error');
+                return;
+            }
+
+            if (wsClient) {
+                wsClient.disconnect();
+            }
+
+            const options = {
+                maxReconnectAttempts: parseInt(document.getElementById('maxReconnectAttempts').value),
+                reconnectInterval: parseInt(document.getElementById('reconnectInterval').value),
+                onConnectionChange: handleConnectionChange,
+                onDataReceived: handleDataReceived,
+                onError: handleError
+            };
+
+            try {
+                wsClient = new ArtificialHorizonWebSocket(horizon, url, options);
+                document.getElementById('currentUrl').textContent = url;
+                logMessage(`Attempting to connect to ${url}`, 'info');
+            } catch (error) {
+                logMessage(`Failed to create WebSocket connection: ${error.message}`, 'error');
+            }
+        }
+
+        // Disconnect from WebSocket
+        function disconnectWebSocket() {
+            if (wsClient) {
+                wsClient.disconnect();
+                wsClient = null;
+                updateConnectionStatus('disconnected');
+                logMessage('WebSocket disconnected manually', 'info');
+            }
+        }
+
+        // Reconnect WebSocket
+        function reconnectWebSocket() {
+            if (wsClient) {
+                wsClient.reconnect();
+                logMessage('Attempting to reconnect...', 'info');
+            } else {
+                connectWebSocket();
+            }
+        }
+
+        // Handle connection status changes
+        function handleConnectionChange(status, event) {
+            updateConnectionStatus(status);
+            
+            if (status === 'connected') {
+                logMessage('WebSocket connected successfully', 'success');
+            } else if (status === 'disconnected') {
+                if (event.code !== 1000) {  // Not a clean close
+                    logMessage(`WebSocket disconnected: ${event.code} ${event.reason}`, 'warning');
+                }
+            }
+        }
+
+        // Handle received data
+        function handleDataReceived(data) {
+            logMessage(`Received: ${JSON.stringify(data)}`, 'data');
+            updateCurrentValues();
+        }
+
+        // Handle errors
+        function handleError(type, error) {
+            let message = '';
+            switch (type) {
+                case 'connection_error':
+                    message = `Connection error: ${error.message || error}`;
+                    break;
+                case 'parse_error':
+                    message = `Data parsing error: ${error.message}`;
+                    break;
+                case 'creation_error':
+                    message = `WebSocket creation error: ${error.message}`;
+                    break;
+                default:
+                    message = `Unknown error: ${error}`;
+            }
+            logMessage(message, 'error');
+        }
+
+        // Update connection status display
+        function updateConnectionStatus(status) {
+            const statusDot = document.getElementById('statusDot');
+            const statusText = document.getElementById('statusText');
+            const connectBtn = document.getElementById('connectBtn');
+            const disconnectBtn = document.getElementById('disconnectBtn');
+            const reconnectBtn = document.getElementById('reconnectBtn');
+
+            // Reset classes
+            statusDot.className = 'status-dot';
+
+            switch (status) {
+                case 'connected':
+                    statusDot.classList.add('status-connected');
+                    statusText.textContent = 'Connected';
+                    connectBtn.disabled = true;
+                    disconnectBtn.disabled = false;
+                    reconnectBtn.disabled = false;
+                    break;
+                case 'connecting':
+                    statusDot.classList.add('status-connecting');
+                    statusText.textContent = 'Connecting...';
+                    connectBtn.disabled = true;
+                    disconnectBtn.disabled = false;
+                    reconnectBtn.disabled = true;
+                    break;
+                case 'disconnected':
+                default:
+                    statusDot.classList.add('status-disconnected');
+                    statusText.textContent = 'Disconnected';
+                    connectBtn.disabled = false;
+                    disconnectBtn.disabled = true;
+                    reconnectBtn.disabled = true;
+                    break;
+            }
+        }
+
+        // Update current attitude values display
+        function updateCurrentValues() {
+            if (horizon) {
+                document.getElementById('currentPitch').textContent = `${horizon.pitch.toFixed(1)}°`;
+                document.getElementById('currentRoll').textContent = `${horizon.roll.toFixed(1)}°`;
+            }
+        }
+
+        // Log message to the message log
+        function logMessage(message, type = 'info') {
+            const log = document.getElementById('messageLog');
+            const timestamp = new Date().toLocaleTimeString();
+            
+            let className = 'log-info';
+            switch (type) {
+                case 'error': className = 'log-error'; break;
+                case 'warning': className = 'log-warning'; break;
+                case 'success': className = 'log-success'; break;
+                case 'data': className = 'log-data'; break;
+            }
+            
+            const logEntry = document.createElement('div');
+            logEntry.className = className;
+            logEntry.innerHTML = `<span style="color: #888;">[${timestamp}]</span> ${message}`;
+            
+            log.appendChild(logEntry);
+            
+            if (autoScroll) {
+                log.scrollTop = log.scrollHeight;
+            }
+        }
+
+        // Clear message log
+        function clearLog() {
+            document.getElementById('messageLog').innerHTML = '';
+        }
+
+        // Toggle auto scroll
+        function toggleAutoScroll() {
+            autoScroll = !autoScroll;
+            document.getElementById('autoScrollBtn').textContent = `Auto Scroll: ${autoScroll ? 'ON' : 'OFF'}`;
+        }
+
+        // Initialize when page loads
+        window.addEventListener('load', init);
+    </script>
+    
+    <style>
+        .log-error { color: #f44336; }
+        .log-warning { color: #ff9800; }
+        .log-success { color: #4CAF50; }
+        .log-data { color: #87CEEB; }
+        .log-info { color: #ccc; }
+    </style>
+</body>
+</html>
